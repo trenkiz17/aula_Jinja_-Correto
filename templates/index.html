@@ -8,8 +8,24 @@
     <option value="">Todos os livros</option>
     {% for key,label in statuses.items() %}<option value="{{ key }}" {% if request.args.get('status') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
+  <select name="genero" aria-label="Gênero">
+    <option value="">Todos os gêneros</option>
+    {% for g in genres %}<option {% if filters.genero == g %}selected{% endif %}>{{ g }}</option>{% endfor %}
+  </select>
+  <select name="ordem" aria-label="Ordenar livros">
+    <option value="">Ordem de cadastro</option>
+    <option value="titulo" {% if filters.ordem == 'titulo' %}selected{% endif %}>Título A–Z</option>
+    <option value="ano" {% if filters.ordem == 'ano' %}selected{% endif %}>Mais recentes</option>
+  </select>
   <button>Buscar</button><a href="/">Limpar</a>
 </form>
-<p role="status">{{ books|length }} {{ 'livro encontrado' if books|length == 1 else 'livros encontrados' }}</p>
+<p role="status">{{ total }} {{ 'livro encontrado' if total == 1 else 'livros encontrados' }}</p>
 <section class="grid">{% for book in books %}{% include "biblioteca.html" %}{% else %}<p>Tente outro título ou remova os filtros.</p>{% endfor %}</section>
+{% if pages > 1 %}
+<nav aria-label="Páginas do acervo">
+  {% if page > 1 %}<a href="{{ url_for('home', pagina=page-1, **filters) }}">← Anterior</a>{% endif %}
+  <span>Página {{ page }} de {{ pages }}</span>
+  {% if page < pages %}<a href="{{ url_for('home', pagina=page+1, **filters) }}">Próxima →</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

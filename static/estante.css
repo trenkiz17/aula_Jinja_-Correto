@@ -26,3 +26,8 @@ b {color:#963417}
 .editor {align-items:end}
 label {display:grid;gap:6px}
 @media(max-width:520px){.brand{font-size:22px}.action{padding:9px}.filters select{width:100%}}
+
+nav {display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;margin:32px auto}
+nav a {background:#283655;color:white;padding:10px 16px;border-radius:10px;text-decoration:none}
+.filters select {max-width:100%;flex:1 1 160px}
+:focus-visible {outline:3px solid #bd562d;outline-offset:4px}

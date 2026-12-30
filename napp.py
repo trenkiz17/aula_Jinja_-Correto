@@ -28,11 +28,20 @@ def lookup(books, isbn):
     return next((b for b in books if b["isbn"] == isbn), None)
 
 
-def search():
+def search(books=None):
     query = fold(request.args.get("q", "").strip())
     status = request.args.get("status")
-    return [b for b in catalog() if (not status or b["status"] == status)
+    genre = request.args.get("genero")
+    results = [b for b in (catalog() if books is None else books)
+            if (not genre or b["genero"] == genre) and (not status or b["status"] == status)
             and query in fold(" ".join(str(b[k]) for k in ("titulo", "autor", "genero", "isbn")))]
+
+    order = request.args.get("ordem")
+    if order == "titulo":
+        results.sort(key=lambda b: fold(b["titulo"]))
+    elif order == "ano":
+        results.sort(key=lambda b: (-int(b["ano_publicacao"]), fold(b["titulo"])))
+    return results
 
 
 def validate(payload, previous=None):
@@ -86,7 +95,14 @@ def write(payload, isbn=None, remove=False):
 @app.get("/")
 @app.get("/biblioteca")
 def home():
-    return render_template("index.html", books=search(), statuses=statuses)
+    books = catalog()
+    matched = search(books)
+    genres = sorted({book["genero"] for book in books}, key=fold)
+    pages = max(1, (len(matched) + 11) // 12)
+    page = min(pages, max(1, request.args.get("pagina", 1, type=int)))
+    filters = {k: request.args[k] for k in ("q", "genero", "status", "ordem") if request.args.get(k)}
+    return render_template("index.html", books=matched[(page-1)*12:page*12], statuses=statuses,
+                           genres=genres, total=len(matched), page=page, pages=pages, filters=filters)
 
 
 @app.route("/novo-livro", methods=["GET", "POST"])

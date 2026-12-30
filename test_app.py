@@ -39,3 +39,15 @@ class CatalogTests(unittest.TestCase):
         self.client.post(url, data={"titulo": "Memórias"})
         self.assertIn("Memórias", self.client.get("/?q=memorias").text)
         self.assertNotIn("Memórias", self.client.get("/biblioteca?status=indisponivel").text)
+
+    def test_pages_and_genre(self):
+        for i in range(13):
+            data = dict(BOOK, isbn=str(9780000000000+i), ano_publicacao=2000+i)
+            self.client.post(API, json=data)
+        page = self.client.get("/?genero=Romance&ordem=ano").text
+        self.assertEqual(page.count("<article>"), 12)
+        self.assertIn("pagina=2", page)
+        self.assertIn("genero=Romance", page)
+        self.assertIn("Página 2 de 2", self.client.get("/?pagina=99").text)
+        self.assertEqual(self.client.get(API+"?ordem=ano").json[0]["ano_publicacao"], 2012)
+        self.assertEqual(self.client.get(API+"?genero=Poesia").json, [])

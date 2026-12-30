@@ -29,3 +29,7 @@ Abra http://127.0.0.1:5000 e pesquise por **machado**. Expanda a ficha de um liv
 Use o formato de um registro de [biblioteca.json](arquivos/biblioteca.json) para cadastrar outro ISBN. O servidor retorna 404 para um registro ausente, 409 para ISBN duplicado e 422 para campos inválidos.
 
 Projeto de estudo para execução local em um único processo, sem autenticação. Alterações são salvas no arquivo JSON. Os testes usam diretórios temporários e preservam o acervo de exemplo.
+
+## Navegação no catálogo
+
+Cada página mostra até 12 fichas. A busca conserva gênero, disponibilidade e ordenação entre páginas. A API aceita os parâmetros `genero`, `ordem=titulo` e `ordem=ano` e mantém a lista completa para os clientes existentes.
