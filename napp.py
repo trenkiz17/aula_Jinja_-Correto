@@ -1,71 +1,127 @@
-from flask import Flask, request, jsonify, render_template
+"""Catálogo local para uma instância Flask."""
+from pathlib import Path
+from threading import RLock
+from unicodedata import normalize
+import re
+
+from flask import Flask, render_template, request, redirect, url_for
 import dados
 
-biblioteca = dados.carregar_do_arquivo()
-
 app = Flask(__name__)
+app.config["ACERVO"] = Path(app.root_path) / "arquivos" / "biblioteca.json"
+lock = RLock()
+fields = {"isbn": "ISBN", "titulo": "Título", "autor": "Autor", "genero": "Gênero",
+          "ano_publicacao": "Ano de publicação", "paginas": "Páginas",
+          "editora": "Editora", "localizacao": "Localização"}
+statuses = {"disponivel": "Disponível", "indisponivel": "Indisponível"}
 
-@app.route('/', methods=['GET'])
+
+def fold(text):
+    return normalize("NFKD", text).encode("ascii", "ignore").decode().casefold()
+
+
+def catalog():
+    return dados.load(app.config["ACERVO"])
+
+
+def lookup(books, isbn):
+    return next((b for b in books if b["isbn"] == isbn), None)
+
+
+def search():
+    query = fold(request.args.get("q", "").strip())
+    status = request.args.get("status")
+    return [b for b in catalog() if (not status or b["status"] == status)
+            and query in fold(" ".join(str(b[k]) for k in ("titulo", "autor", "genero", "isbn")))]
+
+
+def validate(payload, previous=None):
+    if not isinstance(payload, dict):
+        raise ValueError("Informe um objeto JSON.")
+    book = dict(previous or {})
+    for key, label in fields.items():
+        value = payload.get(key, book.get(key, ""))
+        if type(value) not in (str, int) or not str(value).strip() or len(str(value)) > 200:
+            raise ValueError(f"Confira o campo {label}.")
+        book[key] = str(value).strip()
+    if not re.fullmatch(r"[0-9][0-9Xx-]{8,19}", book["isbn"]):
+        raise ValueError("Confira o formato do ISBN.")
+    if previous and previous["isbn"] != book["isbn"]:
+        raise ValueError("O ISBN identifica o livro e não pode mudar.")
+    for key, limit in (("paginas", 99999), ("ano_publicacao", 9999)):
+        if not book[key].isdecimal() or not 1 <= int(book[key]) <= limit:
+            raise ValueError(f"Confira o campo {fields[key]}.")
+        book[key] = int(book[key])
+    book["status"] = payload.get("status", book.get("status", "disponivel"))
+    if book["status"] not in tuple(statuses):
+        raise ValueError("Escolha uma disponibilidade válida.")
+    return book
+
+
+def write(payload, isbn=None, remove=False):
+    with lock:
+        books = catalog()
+        old = lookup(books, isbn)
+        if isbn is not None and old is None:
+            return {"erro": "Livro não encontrado."}, 404
+        if remove:
+            books.remove(old)
+            dados.save(app.config["ACERVO"], books)
+            return "", 204
+        try:
+            book = validate(payload, old)
+        except ValueError as exc:
+            return {"erro": str(exc)}, 422
+        if old:
+            old.update(book)
+        else:
+            code = book["isbn"].replace("-", "").upper()
+            if any(b["isbn"].replace("-", "").upper() == code for b in books):
+                return {"erro": "Este ISBN já existe no acervo."}, 409
+            books.append(book)
+        dados.save(app.config["ACERVO"], books)
+        return book, 200 if old else 201
+
+
+@app.get("/")
+@app.get("/biblioteca")
 def home():
-    return render_template('index.html', meuhtml=biblioteca)
+    return render_template("index.html", books=search(), statuses=statuses)
 
-@app.route('/biblioteca')
-def biblio():
-    return render_template('biblioteca.html', meuhtml=biblioteca)
 
-@app.route('/novo-livro', methods=['GET', 'POST'])
-def novo_livro():
+@app.route("/novo-livro", methods=["GET", "POST"])
+@app.route("/editar/<isbn>", methods=["GET", "POST"])
+def form(isbn=None):
+    book = lookup(catalog(), isbn) if isbn else {}
+    if book is None:
+        return "Livro não encontrado", 404
+    error, status = "", 200
+    if request.method == "POST":
+        book = request.form.to_dict()
+        result, status = write(book, isbn)
+        if status < 300:
+            return redirect(url_for("home"), 303)
+        error = result["erro"]
+    return render_template("editar_livro.html" if isbn else "form_livro.html",
+                           book=book, fields=fields, statuses=statuses, error=error), status
 
-    if request.method == 'POST':
 
-        livro = {
-            'isbn': request.form['isbn'],
-            'titulo': request.form['titulo'],
-            'autor': request.form['autor'],
-            'genero': request.form['genero'],
-            'ano_publicacao': request.form['ano_publicacao'],
-            'editora': request.form['editora'],
-            'paginas': request.form['paginas'],
-            'status': request.form['status'],
-            'localizacao': request.form['localizacao']
-        }
+@app.route("/api/biblioteca", methods=["GET", "POST"])
+def collection():
+    if request.method == "GET":
+        return search()
+    return write(request.get_json())
 
-        biblioteca.append(livro)
 
-        dados.salvar_no_arquivo(biblioteca)
+@app.route("/api/biblioteca/<isbn>", methods=["GET", "PUT", "DELETE"])
+def resource(isbn):
+    if request.method == "DELETE":
+        return write(None, isbn, remove=True)
+    if request.method == "PUT":
+        return write(request.get_json(), isbn)
+    book = lookup(catalog(), isbn)
+    return book or ({"erro": "Livro não encontrado."}, 404)
 
-        return render_template('index.html', meuhtml=biblioteca)
 
-    return render_template('form_livro.html')
-
-@app.route('/editar/<isbn>', methods=['GET', 'POST'])
-def editar_livro(isbn):
-
-    livro = None
-
-    for l in biblioteca:
-        if l['isbn'] == isbn:
-            livro = l
-            break
-
-    if livro is None:
-        return "Livro não encontrado"
-
-    if request.method == 'POST':
-        livro['titulo'] = request.form['titulo']
-        livro['autor'] = request.form['autor']
-        livro['genero'] = request.form['genero']
-
-        dados.salvar_no_arquivo(biblioteca)
-
-        return render_template('index.html', meuhtml=biblioteca)
-
-    return render_template('editar_livro.html', livro=livro)
-
-@app.route('/api/biblioteca', methods=['GET', 'POST'])
-@app.route('/api/biblioteca/<isbn>', methods=['GET', 'DELETE', 'PUT'])
-def func_biblioteca(isbn=None): 
- pass
-
-if __name__ == '__main__':
-    app.run(debug=True)
+if __name__ == "__main__":
+    app.run()
